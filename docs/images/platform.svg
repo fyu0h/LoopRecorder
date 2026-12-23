@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="24" role="img">
+  <title>Windows 10 / 11 x64 · .NET 8 WPF</title>
+  <rect width="152" height="24" rx="6" fill="#135fae"/>
+  <rect x="158" width="102" height="24" rx="6" fill="#5744b4"/>
+  <path fill="white" d="M9 6h5.5v5.5H9zm6.5 0H21v5.5h-5.5zM9 12.5h5.5V18H9zm6.5 0H21V18h-5.5z"/>
+  <g font-family="Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="white" text-anchor="middle" font-weight="600">
+    <text x="86" y="16">Windows 10 / 11 x64</text>
+    <text x="209" y="16">.NET 8 · WPF</text>
+  </g>
+</svg>

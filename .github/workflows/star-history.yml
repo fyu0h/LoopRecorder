@@ -1,0 +1,42 @@
+name: Star History
+
+on:
+  watch:
+    types: [started]
+  schedule:
+    - cron: '23 16 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: star-history
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'fyu0h/LoopRecorder' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Read the current repository star count
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.stargazers_count')
+          python3 .github/scripts/star_history.py "$count"
+      - name: Commit updated snapshots only
+        run: |
+          git add docs/star-history.csv docs/images/star-history.svg docs/images/stars.svg
+          if git diff --cached --quiet; then
+            echo "Star count unchanged."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'docs: 更新 GitHub Star 趋势'
+          git push origin HEAD:main

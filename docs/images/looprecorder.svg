@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="96" height="96" role="img">
+  <title>LoopRecorder</title>
+  <rect width="64" height="64" rx="16" fill="#162947"/>
+  <path d="M51 24A20 20 0 1 1 41 14" stroke="#f4faff" stroke-width="5.8" stroke-linecap="round" fill="none"/>
+  <path d="M36 5l12 11q1 2-1 2l-15 3z" fill="#f4faff"/>
+  <circle cx="32" cy="32" r="10" fill="#ff5364"/>
+</svg>
