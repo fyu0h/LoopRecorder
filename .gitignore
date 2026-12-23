@@ -1,0 +1,7 @@
+**/bin/
+**/obj/
+.scratch/
+dist/
+.vs/
+*.user
+*.mp4

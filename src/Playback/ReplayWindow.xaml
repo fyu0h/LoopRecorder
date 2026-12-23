@@ -1,0 +1,116 @@
+<Window x:Class="LoopRecorder.Playback.ReplayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:LoopRecorder.Playback"
+        Title="时间轴回放  ·  循环录屏" Width="1060" Height="738" MinWidth="780" MinHeight="530"
+        WindowStartupLocation="CenterScreen" Background="#F4F7FB"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="{StaticResource Ink}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        PreviewKeyDown="Shortcuts" Icon="../Assets/Recorder.ico">
+    <Window.Resources>
+        <Style x:Key="Transport" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="40"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Foreground" Value="#334969"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="18"/>
+        </Style>
+        <Style TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Item" Background="Transparent" Padding="10,10" CornerRadius="7">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Item" Property="Background" Value="#F1F5FA"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Item" Property="Background" Value="#E9F0FF"/>
+                                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="18,0,18,16">
+        <Grid.RowDefinitions><RowDefinition Height="62"/><RowDefinition/><RowDefinition Height="12"/><RowDefinition Height="172"/></Grid.RowDefinitions>
+        <DockPanel>
+            <Path Style="{StaticResource Icon}" Data="M1,9 A10,10 0 1 1 3,17 M1,3 V10 H8 M11,5 V11 L15,14"/>
+            <TextBlock Style="{StaticResource Heading}" FontSize="18" Text="时间轴回放" Margin="10,0,18,0"/>
+            <Button DockPanel.Dock="Right" Content="刷新" Click="RefreshClick" VerticalAlignment="Center"/>
+            <ComboBox DockPanel.Dock="Right" Width="153" x:Name="Days" AutomationProperties.Name="录像日期" SelectionChanged="DayChanged" Margin="0,0,6,0"/>
+            <TextBlock x:Name="Info" Style="{StaticResource Meta}" Text="读取录像中…" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition Width="236"/></Grid.ColumnDefinitions>
+            <Border Background="#0E172A" CornerRadius="11" Padding="2" MouseLeftButtonDown="VideoClicked" Cursor="Hand">
+                <Grid>
+                    <Grid x:Name="VideoSurface" Background="#0E172A"/>
+                    <StackPanel x:Name="Placeholder" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock Foreground="#8DA7CE" FontFamily="Segoe MDL2 Assets" FontSize="40" Text="&#xE714;" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="EmptyTitle" Foreground="White" HorizontalAlignment="Center" FontSize="17" Text="暂无录像" Margin="0,18,0,0"/>
+                        <TextBlock x:Name="EmptyHint" Foreground="#9DB4D6" Text="完成录制后，片段会出现在这里" TextWrapping="Wrap" TextAlignment="Center" Margin="25,8,25,0"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource Panel}" CornerRadius="11" Padding="10,14,8,8">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="8,0,8,10">
+                        <TextBlock Style="{StaticResource Heading}" FontSize="15" Text="录像片段"/>
+                        <TextBlock Style="{StaticResource Meta}" HorizontalAlignment="Right" x:Name="ListCount" Text="0 段"/>
+                    </DockPanel>
+                    <Button DockPanel.Dock="Bottom" x:Name="LocateButton" Content="查看文件位置" Click="Locate" Background="#F3F6FB" Margin="3,8,5,3"/>
+                    <ListBox BorderThickness="0" x:Name="Clips" SelectionChanged="ClipChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel ToolTip="{Binding Path}">
+                                    <TextBlock FontSize="14" Text="{Binding Range}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Length}" HorizontalAlignment="Right" FontSize="12" Opacity=".72" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </Grid>
+        <Border Grid.Row="3" Style="{StaticResource Panel}" Padding="14,8" CornerRadius="11">
+            <Grid x:Name="Controls">
+                <Grid.RowDefinitions><RowDefinition Height="46"/><RowDefinition Height="82"/><RowDefinition/></Grid.RowDefinitions>
+                <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
+                    <TextBlock x:Name="TimeLabel" FontFamily="Bahnschrift, Segoe UI" FontSize="25" Text="--:--:--" VerticalAlignment="Center"/>
+                    <Border Width="1" Height="16" Background="#D9E0EC" Margin="14,0"/>
+                    <ComboBox x:Name="Speed" Width="84" SelectionChanged="SpeedChanged" AutomationProperties.Name="播放速度"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Button Style="{StaticResource Transport}" x:Name="Previous" Content="&#xE892;" ToolTip="上一段" Click="PreviousClick"/>
+                    <Button Style="{StaticResource Transport}" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="15" Content="−10" ToolTip="后退 10 秒（←）" Click="BackClick"/>
+                    <Button Style="{StaticResource Transport}" x:Name="PlayButton" Content="&#xE768;" Background="#3268DF" Foreground="White" Width="48" Margin="6,0" ToolTip="播放 / 暂停（空格）" Click="PlayClick"/>
+                    <Button Style="{StaticResource Transport}" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="15" Content="+10" ToolTip="前进 10 秒（→）" Click="ForwardClick"/>
+                    <Button Style="{StaticResource Transport}" x:Name="Next" Content="&#xE893;" ToolTip="下一段" Click="NextClick"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,6,0">
+                    <Button Style="{StaticResource Transport}" x:Name="Sound" Content="&#xE767;" Click="MuteClick" ToolTip="静音 / 恢复声音"/>
+                    <Slider x:Name="Volume" Minimum="0" Maximum="1" Width="100" Value="0.65" VerticalAlignment="Center" IsMoveToPointEnabled="True" ValueChanged="VolumeChanged"/>
+                </StackPanel>
+                <local:TimelineTrack x:Name="Timeline" Grid.Row="1" Cursor="Hand"/>
+                <DockPanel Grid.Row="2" Margin="8,0,0,0">
+                    <Button DockPanel.Dock="Right" Click="FitClick" Content="显示全部" FontSize="12.5" Padding="9,3"/>
+                    <Button DockPanel.Dock="Right" Click="ZoomIn" Style="{StaticResource Transport}" Content="&#xE8A3;" Height="26" FontSize="15" ToolTip="放大时间轴"/>
+                    <Button DockPanel.Dock="Right" Click="ZoomOut" Style="{StaticResource Transport}" Content="&#xE71F;" Height="26" FontSize="15" ToolTip="缩小时间轴"/>
+                    <Rectangle Width="12" Height="8" RadiusX="2" RadiusY="2" Fill="#547FE6"/>
+                    <TextBlock Style="{StaticResource Meta}" Text="有录像" Margin="7,0,13,0"/>
+                    <Rectangle Width="12" Height="8" RadiusX="2" RadiusY="2" Fill="#E6ECF5"/>
+                    <TextBlock Style="{StaticResource Meta}" Text="空白时段" Margin="7,0,18,0"/>
+                    <TextBlock Style="{StaticResource Meta}" Text="拖动定位，滚轮缩放时间轴" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
