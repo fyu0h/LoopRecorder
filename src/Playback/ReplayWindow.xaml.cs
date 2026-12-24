@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using LoopRecorder.Storage;
 
@@ -23,6 +26,8 @@ public partial class ReplayWindow : Window
     private RecordingClip? _clip;
     private MediaElement? _player;
     private bool _closed, _scanning, _rescan, _changing, _playing, _ready, _ended;
+    // null 表示未编辑，其余值记录点击时间前的播放状态。
+    private bool? _playAfterEdit;
     private TimeSpan _pending;
     private double _lastVolume = .65;
     private static readonly double[] Speeds = [.5, 1, 1.5, 2];
@@ -139,6 +144,7 @@ public partial class ReplayWindow : Window
 
     private void ReleasePlayer()
     {
+        CloseTimeEditor();
         _clock.Stop();
         var old = _player;
         _player = null;
@@ -220,7 +226,7 @@ public partial class ReplayWindow : Window
 
     private void Display(DateTime value)
     {
-        TimeLabel.Text = value.ToString("HH:mm:ss");
+        TimeLabel.Text = value.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         Timeline.SetPosition(value);
     }
 
@@ -253,9 +259,86 @@ public partial class ReplayWindow : Window
     private void SeekTime(DateTime target)
     {
         if (_day.Length == 0) return;
-        var clip = _day.LastOrDefault(c => c.Start <= target && target < c.End)
+        var clip = ClipAt(target)
             ?? _day.FirstOrDefault(c => c.Start >= target) ?? _day[^1];
         Open(clip, target, _playing);
+    }
+
+    private RecordingClip? ClipAt(DateTime time) =>
+        _day.LastOrDefault(c => c.Start <= time && time < c.End);
+
+    private void BeginTimeEdit(object sender, RoutedEventArgs e)
+    {
+        if (_clip == null || _playAfterEdit.HasValue) return;
+        _playAfterEdit = _playing;
+        if (_playing) SetPlaying(false);
+        TimeEditor.Text = TimeLabel.Text;
+        TimeButton.Visibility = Visibility.Collapsed;
+        TimeEditor.Visibility = Visibility.Visible;
+        SetTimeHint();
+        TimeEditor.Focus();
+        TimeEditor.SelectAll();
+    }
+
+    private void SetTimeHint(string? error = null)
+    {
+        Brush color = error == null ? (Brush)FindResource("Accent") : Brushes.Firebrick;
+        TimeEditor.BorderBrush = SeekHint.Foreground = color;
+        SeekHint.Text = error ?? "输入时间，如 9:46:32，回车定位，Esc 取消";
+        if (error != null) TimeEditor.SelectAll();
+    }
+
+    private void TimeInputChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_playAfterEdit.HasValue) SetTimeHint();
+    }
+
+    private void SubmitTime()
+    {
+        if (_playAfterEdit is not bool play) return;
+        var text = TimeEditor.Text.Trim().Normalize(NormalizationForm.FormKC);
+        if (!TimeOnly.TryParseExact(text, ["H:mm:ss", "HH:mm:ss"], CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var time))
+        {
+            SetTimeHint("请输入 24 小时制时间，例如 9:46:32");
+            return;
+        }
+
+        var target = Date + time.ToTimeSpan();
+        // 片段的创建时间带毫秒。若这一秒内才开始录制，定位到第一帧。
+        var clip = ClipAt(target) ?? _day.FirstOrDefault(c => c.Start > target && c.Start < target.AddSeconds(1));
+        if (clip == null)
+        {
+            SetTimeHint($"{target:HH:mm:ss} 没有录像，请输入其他时间");
+            return;
+        }
+        CloseTimeEditor();
+        Open(clip, target, play);
+        TimeButton.Focus();
+    }
+
+    private void CloseTimeEditor()
+    {
+        if (!_playAfterEdit.HasValue) return;
+        _playAfterEdit = null;
+        TimeEditor.Visibility = Visibility.Collapsed;
+        TimeButton.Visibility = Visibility.Visible;
+        SeekHint.ClearValue(TextBlock.ForegroundProperty);
+        SeekHint.Text = "点击时间输入，拖动定位，滚轮缩放时间轴";
+    }
+
+    private void CancelTimeEdit()
+    {
+        if (_playAfterEdit is not bool play) return;
+        CloseTimeEditor();
+        if (play) SetPlaying(true);
+    }
+
+    private void TimeEditorLostFocus(object sender, KeyboardFocusChangedEventArgs e) => CancelTimeEdit();
+
+    private void CheckTimeEditFocus(object sender, MouseButtonEventArgs e)
+    {
+        if (_playAfterEdit.HasValue && !TimeEditor.IsMouseOver) CancelTimeEdit();
     }
 
     private bool Move(int step, bool play)
@@ -309,6 +392,21 @@ public partial class ReplayWindow : Window
     }
     private void Shortcuts(object sender, KeyEventArgs e)
     {
+        if (_playAfterEdit.HasValue)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                SubmitTime();
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                CancelTimeEdit();
+                TimeButton.Focus();
+            }
+            return;
+        }
         if (Days.IsDropDownOpen || Speed.IsDropDownOpen) return;
         switch (e.Key)
         {

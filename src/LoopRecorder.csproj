@@ -11,7 +11,7 @@
     <ApplicationIcon>Assets\Recorder.ico</ApplicationIcon>
     <Product>循环录屏</Product>
     <Description>自动分段保存的 Windows 循环录屏工具</Description>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />

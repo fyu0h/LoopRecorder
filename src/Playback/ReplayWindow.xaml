@@ -6,7 +6,7 @@
         WindowStartupLocation="CenterScreen" Background="#F4F7FB"
         FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="{StaticResource Ink}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
-        PreviewKeyDown="Shortcuts" Icon="../Assets/Recorder.ico">
+        PreviewKeyDown="Shortcuts" PreviewMouseDown="CheckTimeEditFocus" Icon="../Assets/Recorder.ico">
     <Window.Resources>
         <Style x:Key="Transport" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Width" Value="40"/>
@@ -83,10 +83,35 @@
         <Border Grid.Row="3" Style="{StaticResource Panel}" Padding="14,8" CornerRadius="11">
             <Grid x:Name="Controls">
                 <Grid.RowDefinitions><RowDefinition Height="46"/><RowDefinition Height="82"/><RowDefinition/></Grid.RowDefinitions>
-                <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
-                    <TextBlock x:Name="TimeLabel" FontFamily="Bahnschrift, Segoe UI" FontSize="25" Text="--:--:--" VerticalAlignment="Center"/>
-                    <Border Width="1" Height="16" Background="#D9E0EC" Margin="14,0"/>
-                    <ComboBox x:Name="Speed" Width="84" SelectionChanged="SpeedChanged" AutomationProperties.Name="播放速度"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Grid Width="130" Height="38" VerticalAlignment="Center">
+                        <Button x:Name="TimeButton" Padding="0" Click="BeginTimeEdit" Foreground="{StaticResource Ink}"
+                                ToolTip="点击输入时间，按回车定位到所选日期的这一秒" AutomationProperties.Name="输入回放时间">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="TimeLabel" FontFamily="Bahnschrift, Segoe UI" FontSize="24"
+                                           Text="--:--:--" VerticalAlignment="Center"/>
+                                <Path Style="{StaticResource Icon}" Stroke="#647B9F" StrokeThickness="1.4" Margin="7,0,0,0"
+                                      Data="M1,13 L2,9 10,1 Q11,0 12,1 L13,2 Q14,3 13,4 L5,12 Z M8,3 L11,6"/>
+                            </StackPanel>
+                        </Button>
+                        <TextBox x:Name="TimeEditor" Style="{x:Null}" Visibility="Collapsed"
+                                 FontFamily="Bahnschrift, Segoe UI" FontSize="24" TextAlignment="Center"
+                                 VerticalContentAlignment="Center" Foreground="{StaticResource Ink}"
+                                 Background="#F4F8FF" BorderBrush="{StaticResource Accent}" BorderThickness="1.5"
+                                 AutomationProperties.Name="回放时间，时分秒" MaxLength="32"
+                                 TextChanged="TimeInputChanged" LostKeyboardFocus="TimeEditorLostFocus">
+                            <TextBox.Template>
+                                <ControlTemplate TargetType="TextBox">
+                                    <Border CornerRadius="7" Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                                        <ScrollViewer x:Name="PART_ContentHost" Margin="3,0" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </TextBox.Template>
+                        </TextBox>
+                    </Grid>
+                    <Border Width="1" Height="16" Background="#D9E0EC" Margin="8,0"/>
+                    <ComboBox x:Name="Speed" Width="80" SelectionChanged="SpeedChanged" AutomationProperties.Name="播放速度"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <Button Style="{StaticResource Transport}" x:Name="Previous" Content="&#xE892;" ToolTip="上一段" Click="PreviousClick"/>
@@ -108,7 +133,8 @@
                     <TextBlock Style="{StaticResource Meta}" Text="有录像" Margin="7,0,13,0"/>
                     <Rectangle Width="12" Height="8" RadiusX="2" RadiusY="2" Fill="#E6ECF5"/>
                     <TextBlock Style="{StaticResource Meta}" Text="空白时段" Margin="7,0,18,0"/>
-                    <TextBlock Style="{StaticResource Meta}" Text="拖动定位，滚轮缩放时间轴" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="SeekHint" Style="{StaticResource Meta}" Text="点击时间输入，拖动定位，滚轮缩放时间轴"
+                               AutomationProperties.LiveSetting="Polite" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
             </Grid>
         </Border>
