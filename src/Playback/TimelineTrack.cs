@@ -20,9 +20,11 @@ public sealed class TimelineTrack : FrameworkElement
     private DateTime _from, _to, _left, _current;
     private TimeSpan _span;
     private double? _hover;
+    internal event Action<double, DateTime>? PointerMoved;
+    internal event Action? PointerLeft;
     internal event Action<DateTime>? Seek;
     internal void SeekTo(DateTime time) => Seek?.Invoke(time);
-    internal bool Dragging => IsMouseCaptured;
+    internal bool Dragging { get; private set; }
 
     private static Brush ColorOf(string s)
     {
@@ -33,23 +35,28 @@ public sealed class TimelineTrack : FrameworkElement
 
     internal void SetRange(DateTime day, IReadOnlyList<RecordingClip> clips, bool reset)
     {
+        if (reset || clips.Count == 0) LeavePointer();
         _clips = clips;
         if (clips.Count > 0)
         {
             _from = clips[0].Start < day ? day : clips[0].Start;
             _to = clips[^1].End > day.AddDays(1) ? day.AddDays(1) : clips[^1].End;
             if (_to <= _from) _to = _from.AddSeconds(1);
-            if (reset || _span <= TimeSpan.Zero || _span >= _to - _from) Fit();
-            else ClampViewport();
+            if (reset || _span <= TimeSpan.Zero || _span >= _to - _from)
+            {
+                Fit();
+                return;
+            }
+            ClampViewport();
         }
-        InvalidateVisual();
+        RefreshPointer();
     }
 
     internal void Fit()
     {
         _left = _from;
         _span = _to - _from;
-        InvalidateVisual();
+        RefreshPointer();
     }
 
     internal void SetPosition(DateTime value)
@@ -59,6 +66,7 @@ public sealed class TimelineTrack : FrameworkElement
         {
             _left = value - _span / 4;
             ClampViewport();
+            RefreshPointer();
         }
         InvalidateVisual();
     }
@@ -71,18 +79,70 @@ public sealed class TimelineTrack : FrameworkElement
     private double WidthAvailable => Math.Max(1, ActualWidth - 16);
     private double X(DateTime when) => 8 + (when - _left) / _span * WidthAvailable;
     private double Ratio(double x) => Math.Clamp((x - 8) / WidthAvailable, 0, 1);
-    private DateTime At(double x) => _left + _span * Ratio(x);
+    private DateTime At(double x)
+    {
+        var time = _left + _span * Ratio(x);
+        // 录像的结束时间是开区间，最右端仍应能预览当天最后一帧。
+        return time >= _to ? _to.AddTicks(-1) : time;
+    }
 
     internal void Zoom(double factor, double? x = null)
     {
-        if (_clips.Count == 0 || _span <= TimeSpan.Zero) return;
+        if (Dragging || _clips.Count == 0 || _span <= TimeSpan.Zero) return;
         var max = (_to - _from).TotalSeconds;
         var span = TimeSpan.FromSeconds(Math.Clamp(_span.TotalSeconds * factor, Math.Min(10, max), max));
         var focus = x.HasValue ? At(x.Value) : _current;
         _left = focus - span * (x.HasValue ? Ratio(x.Value) : .5);
         _span = span;
         ClampViewport();
+        RefreshPointer();
+    }
+
+    private void RefreshPointer()
+    {
+        if (_hover is double x) MovePointer(x);
+        else InvalidateVisual();
+    }
+
+    internal void MovePointer(double x)
+    {
+        if (_clips.Count == 0) return;
+        _hover = Math.Clamp(x, 8, WidthAvailable + 8);
+        PointerMoved?.Invoke(_hover.Value, At(_hover.Value));
         InvalidateVisual();
+    }
+
+    internal void LeavePointer()
+    {
+        if (_hover == null) return;
+        _hover = null;
+        Dragging = false;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        PointerLeft?.Invoke();
+        InvalidateVisual();
+    }
+
+    internal void BeginDrag(double x)
+    {
+        if (_clips.Count == 0 || Dragging) return;
+        Dragging = true;
+        MovePointer(x);
+    }
+
+    internal void EndDrag(double x)
+    {
+        if (!Dragging) return;
+        Dragging = false;
+        SeekTo(At(x));
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        if (IsMouseOver) MovePointer(x);
+        else LeavePointer();
+    }
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        if (_hover != null) RefreshPointer();
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -92,28 +152,28 @@ public sealed class TimelineTrack : FrameworkElement
     }
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
-        if (_clips.Count == 0) return;
-        CaptureMouse();
-        _hover = e.GetPosition(this).X;
-        InvalidateVisual();
+        if (_clips.Count == 0 || !CaptureMouse()) return;
+        BeginDrag(e.GetPosition(this).X);
+        e.Handled = true;
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        _hover = e.GetPosition(this).X;
-        InvalidateVisual();
+        MovePointer(e.GetPosition(this).X);
     }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         if (!Dragging) return;
-        ReleaseMouseCapture();
-        if (_clips.Count > 0) SeekTo(At(e.GetPosition(this).X));
-        if (!IsMouseOver) _hover = null;
-        InvalidateVisual();
+        EndDrag(e.GetPosition(this).X);
+        e.Handled = true;
     }
     protected override void OnMouseLeave(MouseEventArgs e)
     {
-        if (!Dragging) _hover = null;
-        InvalidateVisual();
+        if (!Dragging) LeavePointer();
+    }
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (Dragging) LeavePointer();
     }
 
     private FormattedText Label(string s, Brush brush) => new(s, CultureInfo.InvariantCulture,
@@ -154,7 +214,7 @@ public sealed class TimelineTrack : FrameworkElement
             var label = Label(At(x).ToString("HH:mm:ss"), Brushes.White);
             double width = label.Width + 18;
             double left = Math.Clamp(x - width / 2, 0, Math.Max(0, ActualWidth - width));
-            dc.DrawLine(new Pen(Tooltip, 1), new Point(x, 21), new Point(x, 50));
+            if (!Dragging) dc.DrawLine(new Pen(Tooltip, 1), new Point(x, 21), new Point(x, 50));
             dc.DrawRoundedRectangle(Tooltip, null, new Rect(left, 0, width, 22), 5, 5);
             dc.DrawText(label, new Point(left + 9, 2));
         }

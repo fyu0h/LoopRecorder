@@ -33,7 +33,8 @@ internal static class Program
             Dispatcher.PushFrame(frame);
             test.GetAwaiter().GetResult();
             app.Shutdown();
-            Console.WriteLine("PASS: latest clip paused, list playback, pause, gap handling, timeline seek, automatic next clip, time entry and cancellation.");
+            Console.WriteLine("PASS: latest clip paused, list playback, pause, gap handling, timeline seek, " +
+                              "hover preview, live dragging, automatic next clip, time entry and cancellation.");
         }
         finally
         {
@@ -86,6 +87,9 @@ internal static class Program
             var surface = (Grid)window.FindName("VideoSurface");
             var toggle = (Button)window.FindName("PlayButton");
             var timeline = (TimelineTrack)window.FindName("Timeline");
+            var card = (Border)window.FindName("PreviewCard");
+            var preview = (Grid)window.FindName("PreviewSurface");
+            var previewHint = (TextBlock)window.FindName("PreviewHint");
             var timeButton = (Button)window.FindName("TimeButton");
             var label = (TextBlock)window.FindName("TimeLabel");
             var editor = (TextBox)window.FindName("TimeEditor");
@@ -95,6 +99,12 @@ internal static class Program
                 Video() is { HasVideo: true, NaturalDuration.HasTimeSpan: true } media &&
                 media.Source?.LocalPath == paths[index];
             double Seconds() => Video()?.Position.TotalSeconds ?? -1;
+            // The three two-second recordings span 7.3 seconds including both gaps.
+            double X(double seconds) => 8 + (timeline.ActualWidth - 16) * seconds / 7.3;
+            bool PreviewAt(int index, double seconds) => card.IsVisible &&
+                preview.Children.OfType<MediaElement>().SingleOrDefault() is { HasVideo: true } frame &&
+                (frame.IsMuted || frame.Volume == 0) && frame.Source?.LocalPath == paths[index] &&
+                Math.Abs(frame.Position.TotalSeconds - seconds) < 0.12;
             void TogglePlayback() => toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             void EditTime()
             {
@@ -119,6 +129,29 @@ internal static class Program
             await Until(() => clips.Items.Count == 3 && Loaded(2), "latest clip selected");
             await Task.Delay(350);
             Check(Loaded(2) && Seconds() < 0.2, "Latest clip should start paused");
+
+            timeline.MovePointer(X(0.4));
+            await Until(() => PreviewAt(0, 0.4), "muted preview of an earlier clip");
+            timeline.MovePointer(X(1.4));
+            await Until(() => PreviewAt(0, 1.4), "moving within the preview clip");
+            timeline.MovePointer(X(6));
+            timeline.MovePointer(X(0.3));
+            timeline.MovePointer(X(3.7));
+            await Until(() => PreviewAt(1, 0.7), "fast hover should show only the latest target");
+            await Task.Delay(250);
+            Check(PreviewAt(1, 0.7) && Loaded(2) && Seconds() < 0.2 && label.Text == "09:46:33",
+                "Preview should hold one frame without seeking or selecting the main video");
+            timeline.MovePointer(X(2.5));
+            await Until(() => card.IsVisible && previewHint.IsVisible && previewHint.Text.Contains("录像") &&
+                              !preview.Children.OfType<MediaElement>().Any(), "gap should not show a stale frame");
+            timeline.MovePointer(X(0.8));
+            timeline.LeavePointer();
+            await Task.Delay(250);
+            Check(!card.IsVisible && !preview.Children.OfType<MediaElement>().Any(),
+                "Leaving should release the preview and discard pending requests");
+            timeline.MovePointer(timeline.ActualWidth + 20);
+            await Until(() => PreviewAt(2, 1.9), "right edge previews the last available frame");
+            timeline.LeavePointer();
 
             // Yesterday's second clip runs from 09:46:31 up to, but not including, 09:46:33.
             EditTime();
@@ -146,6 +179,33 @@ internal static class Program
             Check(window.IsVisible && !editor.IsVisible && timeButton.IsVisible && label.Text == "09:46:33",
                 "Escape should dismiss only the editor and restore the original time");
 
+            timeline.BeginDrag(X(0.4));
+            await Until(() => Loaded(0) && Math.Abs(Seconds() - 0.4) < 0.12, "seek on press");
+            timeline.MovePointer(X(6.2));
+            timeline.MovePointer(X(1.2));
+            timeline.MovePointer(X(4.3));
+            await Until(() => Loaded(1) && Math.Abs(Seconds() - 1.3) < 0.12, "live cross-clip drag before release");
+            Check(timeline.Dragging && label.Text == "09:46:32", "Clock should follow the drag");
+            timeline.MovePointer(X(6.6));
+            timeline.EndDrag(X(0.6));
+            timeline.LeavePointer();
+            await Until(() => Loaded(0) && Math.Abs(Seconds() - 0.6) < 0.12, "release overrides pending drag");
+            await Task.Delay(300);
+            Check(!timeline.Dragging && Loaded(0) && Math.Abs(Seconds() - 0.6) < 0.12,
+                "Dragging while paused should stay paused at the released position");
+            timeline.BeginDrag(X(1.4));
+            timeline.EndDrag(X(2.5));
+            timeline.LeavePointer();
+            await Until(() => Loaded(1) && Seconds() < 0.1, "release in a gap snaps to the next recording");
+
+            timeline.BeginDrag(X(3.6));
+            await Until(() => Math.Abs(Seconds() - 0.6) < 0.1, "drag to an earlier frame");
+            timeline.MovePointer(X(6.6));
+            Press(Key.Escape);
+            await Task.Delay(220);
+            Check(!timeline.Dragging && !card.IsVisible && Loaded(1) && Math.Abs(Seconds() - 0.6) < 0.1 &&
+                  label.Text == "09:46:31", "Interrupted drag should discard the pending seek and keep time in sync");
+
             clips.SelectedIndex = 0;
             await Until(() => Loaded(0) && Seconds() > 0.2, "list selection starts playback");
             TogglePlayback();
@@ -168,6 +228,23 @@ internal static class Program
             Submit("09:46:29");
             Check(!editor.IsVisible && label.Text == "09:46:29", "Two-digit hour should be accepted");
             await Until(() => Loaded(0) && Seconds() > 1.2, "typed seek during playback should resume in first clip");
+
+            timeline.BeginDrag(X(3.4));
+            await Until(() => Loaded(1) && Math.Abs(Seconds() - 0.4) < 0.12, "drag during playback");
+            await Task.Delay(300);
+            Check(Loaded(1) && Math.Abs(Seconds() - 0.4) < 0.12, "Playback should pause while held");
+            timeline.EndDrag(X(5.6));
+            timeline.LeavePointer();
+            await Until(() => Loaded(2) && Seconds() > 0.6, "release should resume previously playing video");
+            timeline.BeginDrag(X(0.2));
+            await Until(() => Loaded(0) && Math.Abs(Seconds() - 0.2) < 0.12, "pause on drag");
+            timeline.LeavePointer();
+            await Until(() => Loaded(0) && Seconds() > 0.45, "resume after losing capture while dragging");
+            timeline.MovePointer(X(4.1));
+            await Until(() => PreviewAt(1, 1.1), "preview while playing another clip");
+            var before = Seconds();
+            await Until(() => Loaded(0) && Seconds() > before + 0.2 && PreviewAt(1, 1.1),
+                "hover should preserve playback and keep the preview paused");
         }
         finally { window.Close(); }
     }

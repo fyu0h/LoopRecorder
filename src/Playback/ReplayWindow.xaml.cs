@@ -18,6 +18,7 @@ namespace LoopRecorder.Playback;
 public partial class ReplayWindow : Window
 {
     private readonly string _directory;
+    private readonly string _seekHint;
     private readonly Func<string?> _activeFile;
     private readonly ClipCatalog _catalog = new();
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(120) };
@@ -41,14 +42,18 @@ public partial class ReplayWindow : Window
         _directory = directory;
         _activeFile = activeFile;
         InitializeComponent();
+        _seekHint = SeekHint.Text;
         Width = Math.Min(Width, SystemParameters.WorkArea.Width - 32);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 36);
         Speed.ItemsSource = Speeds.Select(s => $"{s:0.#}×").ToArray();
         Speed.SelectedIndex = 1;
         Timeline.Seek += SeekTime;
+        Timeline.PointerMoved += PreviewTime;
+        Timeline.PointerLeft += LeaveTimeline;
+        _frameTimer.Tick += (_, _) => UpdateFrame();
         _clock.Tick += (_, _) => SyncPosition();
         Loaded += (_, _) => Reload();
-        Closed += (_, _) => { _closed = true; _clock.Stop(); ReleasePlayer(); };
+        Closed += (_, _) => { _closed = true; Timeline.LeavePointer(); ReleasePlayer(); };
         Controls.IsEnabled = LocateButton.IsEnabled = false;
     }
 
@@ -154,11 +159,18 @@ public partial class ReplayWindow : Window
         VideoSurface.Children.Clear();
     }
 
-    private void Open(RecordingClip clip, DateTime time, bool play)
+    private static TimeSpan Offset(RecordingClip clip, DateTime time)
     {
         var offset = time - clip.Start;
-        if (offset < TimeSpan.Zero) offset = TimeSpan.Zero;
-        if (offset >= clip.Duration) offset = TimeSpan.FromSeconds(Math.Max(0, clip.Duration.TotalSeconds - .1));
+        if (offset < TimeSpan.Zero) return TimeSpan.Zero;
+        if (offset >= clip.Duration - TimeSpan.FromTicks(1))
+            return TimeSpan.FromSeconds(Math.Max(0, clip.Duration.TotalSeconds - .1));
+        return offset;
+    }
+
+    private void Open(RecordingClip clip, DateTime time, bool play)
+    {
+        var offset = Offset(clip, time);
         bool reuse = _clip == clip && _player != null;
         if (!reuse) ReleasePlayer();
         _clip = clip;
@@ -166,7 +178,7 @@ public partial class ReplayWindow : Window
         _ended = false;
         _playing = play;
         SetDate(clip.Start + offset);
-        MarkSelected(Array.IndexOf(_day, clip));
+        if (!reuse || Clips.SelectedIndex < 0) MarkSelected(Array.IndexOf(_day, clip));
         Display(clip.Start + offset);
         if (reuse)
         {
@@ -196,7 +208,7 @@ public partial class ReplayWindow : Window
         };
         media.MediaEnded += (_, _) =>
         {
-            if (_player != media || !_ready) return;
+            if (_player != media || !_ready || Timeline.Dragging) return;
             if (_playing && Move(1, true)) return;
             _ended = true;
             SetPlaying(false);
@@ -258,10 +270,13 @@ public partial class ReplayWindow : Window
     // 空白时段向前吸附到下一段，录制间隔不会被当作可播放的画面。
     private void SeekTime(DateTime target)
     {
+        _frameTimer.Stop();
+        bool play = _playAfterDrag ?? _playing;
+        _playAfterDrag = null;
         if (_day.Length == 0) return;
         var clip = ClipAt(target)
             ?? _day.FirstOrDefault(c => c.Start >= target) ?? _day[^1];
-        Open(clip, target, _playing);
+        Open(clip, target, play);
     }
 
     private RecordingClip? ClipAt(DateTime time) =>
@@ -324,7 +339,7 @@ public partial class ReplayWindow : Window
         TimeEditor.Visibility = Visibility.Collapsed;
         TimeButton.Visibility = Visibility.Visible;
         SeekHint.ClearValue(TextBlock.ForegroundProperty);
-        SeekHint.Text = "点击时间输入，拖动定位，滚轮缩放时间轴";
+        SeekHint.Text = _seekHint;
     }
 
     private void CancelTimeEdit()
@@ -392,6 +407,12 @@ public partial class ReplayWindow : Window
     }
     private void Shortcuts(object sender, KeyEventArgs e)
     {
+        if (Timeline.Dragging)
+        {
+            if (e.Key == Key.Escape) Timeline.LeavePointer();
+            e.Handled = true;
+            return;
+        }
         if (_playAfterEdit.HasValue)
         {
             if (e.Key == Key.Enter)

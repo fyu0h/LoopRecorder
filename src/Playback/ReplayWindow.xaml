@@ -133,10 +133,20 @@
                     <TextBlock Style="{StaticResource Meta}" Text="有录像" Margin="7,0,13,0"/>
                     <Rectangle Width="12" Height="8" RadiusX="2" RadiusY="2" Fill="#E6ECF5"/>
                     <TextBlock Style="{StaticResource Meta}" Text="空白时段" Margin="7,0,18,0"/>
-                    <TextBlock x:Name="SeekHint" Style="{StaticResource Meta}" Text="点击时间输入，拖动定位，滚轮缩放时间轴"
+                    <TextBlock x:Name="SeekHint" Style="{StaticResource Meta}" Text="点击时间输入，悬停预览，按住拖动，滚轮缩放"
                                AutomationProperties.LiveSetting="Polite" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
             </Grid>
         </Border>
+        <Canvas x:Name="PreviewLayer" Grid.RowSpan="4" IsHitTestVisible="False">
+            <Border x:Name="PreviewCard" Visibility="Collapsed" Width="208" CornerRadius="8"
+                    Background="#152942" BorderBrush="#E1EBFA" BorderThickness="1" Padding="5">
+                <Grid>
+                    <Grid x:Name="PreviewSurface" Width="196" Height="110" Background="#0E172A"/>
+                    <TextBlock x:Name="PreviewHint" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Margin="0,5" FontSize="13" Foreground="White"/>
+                </Grid>
+            </Border>
+        </Canvas>
     </Grid>
 </Window>
