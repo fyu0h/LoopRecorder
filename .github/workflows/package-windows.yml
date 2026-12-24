@@ -1,0 +1,73 @@
+name: Build Windows release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft release tag (the draft must target a commit SHA)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    if: github.repository == 'fyu0h/LoopRecorder' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Resolve the release draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          $releases = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json
+          $draft = $releases | Where-Object { $_.tag_name -eq $env:TAG -and $_.draft }
+          if ($draft.target_commitish -notmatch '^[a-f0-9]{40}$') { throw 'Expected a draft targeting a commit SHA' }
+          "sha=$($draft.target_commitish)" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.draft.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '8.0.419'
+
+      - name: Restore the verified FFmpeg binary and notices from v1.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'baseline.zip'
+          gh release download v1.0.0 --repo $env:GITHUB_REPOSITORY --pattern LoopRecorder-win-x64.zip --output $base
+          if ((Get-FileHash -LiteralPath $base).Hash -ne '45779D48151DF99BBE80234916187B8B3154F03293C385D31FFE6661DAF8450B') {
+            throw 'Unexpected base archive'
+          }
+          $root = Join-Path $env:RUNNER_TEMP 'baseline'
+          Expand-Archive -LiteralPath $base -DestinationPath $root
+          $ff = Join-Path $env:RUNNER_TEMP 'ffmpeg'
+          New-Item -ItemType Directory -Path "$ff/bin" -Force | Out-Null
+          Copy-Item -LiteralPath "$root/循环录屏/ffmpeg.exe" -Destination "$ff/bin/"
+          Copy-Item -LiteralPath "$root/循环录屏/licenses/FFmpeg-LICENSE.txt" -Destination "$ff/LICENSE"
+          Copy-Item -LiteralPath "$root/循环录屏/licenses/FFmpeg-README.txt" -Destination "$ff/README.txt"
+          "$ff/bin" >> $env:GITHUB_PATH
+
+      - name: Build and verify the portable package
+        run: |
+          '{"sdk":{"version":"8.0.419","rollForward":"disable"}}' | Set-Content -LiteralPath global.json
+          ./build.ps1 -Zip
+          $version = (Get-Item -LiteralPath 'dist/循环录屏/循环录屏.exe').VersionInfo.ProductVersion
+          if ($version -ne "$($env:TAG.TrimStart('v'))+$(git rev-parse HEAD)") { throw "Unexpected build $version" }
+          Copy-Item -LiteralPath 'dist/循环录屏-win-x64.zip' -Destination 'LoopRecorder-win-x64.zip'
+          $hash = (Get-FileHash -LiteralPath 'LoopRecorder-win-x64.zip').Hash.ToLowerInvariant()
+          "SHA-256 $hash" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+
+      - name: Attach the archive without publishing the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload $env:TAG LoopRecorder-win-x64.zip --repo $env:GITHUB_REPOSITORY
